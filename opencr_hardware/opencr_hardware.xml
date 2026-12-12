@@ -1,0 +1,11 @@
+<library path="opencr_hardware">
+  <class name="opencr_hardware/OpenCRHardwareInterface"
+        type="opencr_hardware::OpenCRHardwareInterface"
+        base_class_type="hardware_interface::SystemInterface">
+
+    <description>
+      ROS 2 Jazzy C++ Hardware Interface for OpenCR / TurtleBot3 Burger
+    </description>
+    
+  </class>
+</library>

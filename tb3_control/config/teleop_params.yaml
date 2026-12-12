@@ -1,0 +1,29 @@
+custom_joy_teleop:
+  ros__parameters:
+    # --- 조이스틱 입력 매핑 (고정) ---
+    axis_linear: 1       # 좌측 스틱 상하 (전/후진)
+    axis_angular: 3      # 우측 스틱 좌우 (좌/우 회전)
+
+    button_deadman: 4    # LB (데드맨 스위치)
+    button_estop: 5      # RB (비상 정지 토글)
+
+    button_lin_down: 0   # A (선속도 감소)
+    button_ang_up: 1     # B (각속도 증가)
+    button_ang_down: 2   # X (각속도 감소)
+    button_lin_up: 3     # Y (선속도 증가)
+
+    # --- 스틱 방향 반전 제어 ---
+    scale_linear: 1.0
+    # 💡 기존 값이 -1.0 이었다면 1.0 으로, 1.0 이었다면 -1.0 으로 변경합니다.
+    scale_angular: 1.0  # 회전 방향 반전 적용 (-1.0)
+
+    # --- 주행 파라미터 ---
+    initial_max_linear_vel: 0.1
+    initial_max_angular_vel: 1.0
+
+    linear_step: 0.01
+    angular_step: 0.2
+
+    alpha_linear: 0.3
+    alpha_angular: 0.3
+    deadzone: 0.05

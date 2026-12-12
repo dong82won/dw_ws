@@ -1,0 +1,180 @@
+#include "tb3_hardware/tb3_kernel_hardware_interface.hpp"
+#include "hardware_interface/types/hardware_interface_type_values.hpp"
+#include "pluginlib/class_list_macros.hpp"
+
+namespace tb3_hardware {
+
+hardware_interface::CallbackReturn TB3HardwareInterface::on_init(const hardware_interface::HardwareInfo & info) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+  if (hardware_interface::SystemInterface::on_init(info) != hardware_interface::CallbackReturn::SUCCESS) {
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+#pragma GCC diagnostic pop
+
+  port_name_ = info_.hardware_parameters["usb_port"];
+  if (port_name_.empty()) port_name_ = "/dev/ttyACM0";
+
+  RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "⚙️ [HW Init] Initializing TB3HardwareInterface on port: %s", port_name_.c_str());
+  return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+hardware_interface::CallbackReturn TB3HardwareInterface::on_configure(const rclcpp_lifecycle::State &) {
+  if (!serial_.open_port(port_name_)) {
+    RCLCPP_ERROR(rclcpp::get_logger("TB3HardwareInterface"), "❌ [Serial Fatal] Failed to open initial port %s. Check connection! 🛑", port_name_.c_str());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+
+  // /opencr/estop 토픽 구독을 위한 내부 노드 생성
+  node_ = rclcpp::Node::make_shared("tb3_hw_estop_subscriber");
+  estop_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
+    "/opencr/estop", 10,
+    [this](const std_msgs::msg::Bool::SharedPtr msg) {
+      this->estop_active_ = msg->data;
+    });
+
+  RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🔌 [HW Configure] Serial port opened & E-STOP subscriber (/opencr/estop) initialized.");
+  return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+hardware_interface::CallbackReturn TB3HardwareInterface::on_activate(const rclcpp_lifecycle::State &) {
+  left_cmd_ = 0.0; right_cmd_ = 0.0;
+  left_pos_ = 0.0; right_pos_ = 0.0;
+  left_vel_ = 0.0; right_vel_ = 0.0;
+
+  initial_read_ = true;
+  last_reconnect_time_sec_ = 0.0;
+  is_connected_ = true;
+  previous_fsm_state_ = 0xFFFFFFFF;
+  trigger_startup_beep_ = true;
+
+  RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🚀 [HW Activate] Hardware activated. Resetting commands and waiting for first packet...");
+  return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+hardware_interface::CallbackReturn TB3HardwareInterface::on_deactivate(const rclcpp_lifecycle::State &) {
+  serial_.send_command(0.0, 0.0);
+  serial_.close_port();
+  RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🛑 [HW Deactivate] Hardware deactivated. Motors stopped and serial port closed.");
+  return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+std::vector<hardware_interface::StateInterface> TB3HardwareInterface::export_state_interfaces() {
+  std::vector<hardware_interface::StateInterface> state_interfaces;
+  state_interfaces.emplace_back(info_.joints[0].name, hardware_interface::HW_IF_POSITION, &left_pos_);
+  state_interfaces.emplace_back(info_.joints[0].name, hardware_interface::HW_IF_VELOCITY, &left_vel_);
+  state_interfaces.emplace_back(info_.joints[1].name, hardware_interface::HW_IF_POSITION, &right_pos_);
+  state_interfaces.emplace_back(info_.joints[1].name, hardware_interface::HW_IF_VELOCITY, &right_vel_);
+  return state_interfaces;
+}
+
+std::vector<hardware_interface::CommandInterface> TB3HardwareInterface::export_command_interfaces() {
+  std::vector<hardware_interface::CommandInterface> command_interfaces;
+  command_interfaces.emplace_back(info_.joints[0].name, hardware_interface::HW_IF_VELOCITY, &left_cmd_);
+  command_interfaces.emplace_back(info_.joints[1].name, hardware_interface::HW_IF_VELOCITY, &right_cmd_);
+  return command_interfaces;
+}
+
+hardware_interface::return_type TB3HardwareInterface::read(const rclcpp::Time & time, const rclcpp::Duration & /*period*/) {
+  // 1. 시리얼 통신 단절 감지 및 자동 재연결 로직
+  if (!serial_.is_open()) {
+    if (is_connected_) {
+      RCLCPP_ERROR(rclcpp::get_logger("TB3HardwareInterface"), "🚨 [Serial Error] Connection lost! Hardware unplugged or powered off. 🔌💔");
+      is_connected_ = false;
+    }
+
+    double current_time_sec = time.seconds();
+    if ((current_time_sec - last_reconnect_time_sec_) > 1.0) {
+      RCLCPP_WARN(rclcpp::get_logger("TB3HardwareInterface"), "⏳ [Serial Retry] Attempting to reconnect to %s... 🔄", port_name_.c_str());
+      if (serial_.open_port(port_name_)) {
+        RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "✅ [Serial Restored] Port reconnected successfully! Resuming operation. 🚀✨");
+        is_connected_ = true;
+      }
+      last_reconnect_time_sec_ = current_time_sec;
+    }
+    return hardware_interface::return_type::OK;
+  }
+
+  OpenCRProtocol::StatePacket state;
+  if (serial_.read_state(state)) {
+    // 2. OpenCR FSM 상태 변경 감지 로깅
+    if (previous_fsm_state_ != state.state_flags) {
+      if (state.state_flags & OpenCRProtocol::STATE_FLAG_EMERGENCY) {
+        RCLCPP_ERROR(rclcpp::get_logger("TB3HardwareInterface"), "🔴 [OpenCR State] EMERGENCY: Fault detected! (Low battery, Motor error, or E-Stop)");
+      } else if (state.state_flags & OpenCRProtocol::STATE_FLAG_WARNING) {
+        RCLCPP_WARN(rclcpp::get_logger("TB3HardwareInterface"), "🟠 [OpenCR State] WARNING: Command timeout! Braking safely.");
+      } else if (state.state_flags & OpenCRProtocol::STATE_FLAG_RECOVERY) {
+        RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🔄 [OpenCR State] RECOVERY: Resuming normal operation...");
+      } else if (state.state_flags & OpenCRProtocol::STATE_FLAG_NORMAL) {
+        RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🟢 [OpenCR State] NORMAL: System ready. Motion enabled.");
+      } else if (state.state_flags & OpenCRProtocol::STATE_FLAG_INIT) {
+        RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🟡 [OpenCR State] INIT: Board is booting and initializing motors/IMU...");
+      }
+      previous_fsm_state_ = state.state_flags;
+    }
+
+    double raw_left_pos  = static_cast<double>(state.left_pos);
+    double raw_right_pos = static_cast<double>(state.right_pos);
+
+    // 3. 초기 엔코더 영점 포착 (최초 1회)
+    if (initial_read_) {
+      left_offset_ = raw_left_pos;
+      right_offset_ = raw_right_pos;
+      initial_read_ = false;
+      RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🎯 [Odometry] Initial encoder offsets captured (L: %.2f, R: %.2f). Starting from 0.0 rad.", left_offset_, right_offset_);
+    }
+
+    left_pos_ = raw_left_pos - left_offset_;
+    right_pos_ = raw_right_pos - right_offset_;
+    left_vel_ = static_cast<double>(state.left_vel);
+    right_vel_ = static_cast<double>(state.right_vel);
+
+    for (int i = 0; i < 4; i++) imu_quat_[i] = static_cast<double>(state.imu_quat[i]);
+    for (int i = 0; i < 3; i++) {
+      imu_gyro_[i] = static_cast<double>(state.imu_gyro[i]);
+      imu_accel_[i] = static_cast<double>(state.imu_accel[i]);
+    }
+  }
+  return hardware_interface::return_type::OK;
+}
+
+hardware_interface::return_type TB3HardwareInterface::write(const rclcpp::Time &, const rclcpp::Duration &) {
+  // E-STOP 토픽 비동기 스핀
+  if (node_) {
+    rclcpp::spin_some(node_);
+  }
+
+  if (serial_.is_open()) {
+    uint16_t freq = 0;
+    uint16_t duration_ms = 0;
+    uint8_t cmd_flags = OpenCRProtocol::CMD_FLAG_NONE;
+
+    // 1. 구동 시작 알림음 처리
+    if (trigger_startup_beep_) {
+      freq = 1500;
+      duration_ms = 200;
+      trigger_startup_beep_ = false;
+      RCLCPP_INFO(rclcpp::get_logger("TB3HardwareInterface"), "🔔 [Buzzer] Playing startup beep sequence!");
+    }
+
+    // 2. 조이스틱 E-STOP 활성화 처리
+    if (estop_active_) {
+      freq = 2500;
+      duration_ms = 500;
+      cmd_flags |= OpenCRProtocol::CMD_FLAG_EMERGENCY_STOP;
+
+      static rclcpp::Clock steady_clock(RCL_STEADY_TIME);
+      RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("TB3HardwareInterface"),
+                            steady_clock, 1000,
+                            "🚨 [E-STOP] Emergency Stop Flag Sent to OpenCR with Alarm!");
+    }
+
+    // 22 Bytes 명령 패킷 전송
+    serial_.send_command(static_cast<float>(left_cmd_), static_cast<float>(right_cmd_), freq, duration_ms, cmd_flags);
+  }
+  return hardware_interface::return_type::OK;
+}
+
+} // namespace tb3_hardware
+
+PLUGINLIB_EXPORT_CLASS(tb3_hardware::TB3HardwareInterface, hardware_interface::SystemInterface)

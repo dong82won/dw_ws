@@ -1,0 +1,36 @@
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    two_d_mode: true  # 평지(2D) 자율주행 기준. 3D 기울임 시각화를 원할 경우 false로 설정
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    print_diagnostics: true
+    debug: false
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+
+    # 1. 바퀴 오도메트리 (선속도 X, Y, 각속도 Z 반영)
+    odom0: /diff_drive_controller/odom
+    odom0_config: [false, false, false,
+                  false, false, false,
+                  true,  false, false,  # Vx = true, Vy = false
+                  false, false, true,   # Wz = true
+                  false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+
+    # 2. OpenCR IMU 센서: Yaw 각도 및 Z축 각속도(Wz)만 반영
+    imu0: /imu/data_raw
+    imu0_config: [false, false, false,
+                  false, false, true,   # ★ Yaw (회전 각도) = true
+                  false, false, false,
+                  false, false, true,   # ★ Wz (회전 각속도) = true
+                  false, false, false]
+
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_remove_gravitational_acceleration: true

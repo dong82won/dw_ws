@@ -1,0 +1,25 @@
+# config/teleop_params.yaml
+custom_joy_teleop:
+  ros__parameters:
+    # --- 조이스틱 입력 매핑 ---
+    axis_linear: 1       # 좌측 스틱 상하 (전/후진)
+    axis_angular: 3      # 우측 스틱 좌우 (좌/우 회전)
+    button_deadman: 4    # LB / LT (데드맨 스위치)
+    button_estop: 5      # RB / RT (비상 정지)
+
+
+    button_lin_down: 0   # A (선속도 감소)
+    button_ang_up: 1     # B (각속도 증가)
+    button_ang_down: 2   # X (각속도 감소)
+    button_lin_up: 3     # Y (선속도 증가)
+    
+    # --- 주행 및 가속도 제어 파라미터 ---
+    initial_max_linear_vel: 0.6
+    initial_max_angular_vel: 1.2
+
+    linear_step: 0.1
+    angular_step: 0.1
+
+    alpha_linear: 0.1
+    alpha_angular: 0.3
+    deadzone: 0.05

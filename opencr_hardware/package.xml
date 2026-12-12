@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>opencr_hardware</name>
+  <version>0.0.0</version>
+  <description>C++ Hardware Interface for OpenCR</description>
+  <maintainer email="2dongwon@gmail.com">won</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>hardware_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <!-- 🚀 [추가] diagnostic_msgs 의존성 선언 -->
+  <depend>diagnostic_msgs</depend>
+  <!-- 🚀 [추가] std_srvs 패키지 의존성 선언 -->
+  <depend>std_srvs</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+    <!-- 🚀 pluginlib에 플러그인 XML 파일 위치를 명시합니다 -->
+    <pluginlib plugin="${prefix}/opencr_hardware.xml" />
+  </export>
+</package>

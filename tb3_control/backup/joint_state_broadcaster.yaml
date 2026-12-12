@@ -1,0 +1,6 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 50  # Hz (OpenCR 송신 주기와 1:1 동기화)
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster

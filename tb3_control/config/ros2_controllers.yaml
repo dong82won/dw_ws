@@ -1,0 +1,41 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100  # ★ 100Hz 실시간 제어 루프 (단일 통합으로 덮어쓰기 문제 해결)
+
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names: ["wheel_left_joint"]
+    right_wheel_names: ["wheel_right_joint"]
+
+    wheel_separation: 0.160
+    wheel_radius: 0.033
+
+    wheel_separation_multiplier: 1.0
+    left_wheel_radius_multiplier: 1.0
+    right_wheel_radius_multiplier: 1.0
+
+    publish_rate: 100.0
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    pose_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+    twist_covariance_diagonal: [0.001, 0.0, 0.0, 0.0, 0.0, 0.01]
+
+    open_loop: false
+
+    # ★ [TF 설정 선택]
+    # ★ EKF(robot_localization) 노드가 odom -> base_footprint TF를 발행하므로 false로 설정
+    enable_odom_tf: true
+
+    cmd_vel_timeout: 1.0
+    use_stamped_vel: true
+    position_feedback: true
+
+joint_state_broadcaster:
+  ros__parameters:
+    use_local_topics: false
