@@ -4,6 +4,7 @@
  */
 
 #include "opencr_hardware/opencr_serial.hpp"
+#include <cstring>  // std::memcpy
 #include <iostream>
 #include <sys/ioctl.h> // Linux 시리얼 I/O 버퍼 크기 조회를 위한 ioctl 헤더
 #include "rclcpp/rclcpp.hpp"
@@ -76,6 +77,9 @@ void OpenCRSerial::send_command(float left_vel, float right_vel, uint16_t buzzer
 
   // 시리얼 쓰기 중 에러 발생 시 포트를 닫아 다음 루프에서 재연결 유도
   if (ec) {
+    static rclcpp::Clock steady_clock(RCL_STEADY_TIME);
+    RCLCPP_WARN_THROTTLE(rclcpp::get_logger("OpenCRSerial"), steady_clock, 1000,
+                         "⚠️ [Serial Write] 명령 패킷 전송 실패: %s (포트 재연결 대기)", ec.message().c_str());
     close_port();
   }
 }
@@ -110,7 +114,7 @@ bool OpenCRSerial::read_state(OpenCRProtocol::StatePacket& state) {
   rx_buffer_.insert(rx_buffer_.end(), buf.begin(), buf.end());
   bool valid_packet_found = false;
 
-  // 3. 누적 버퍼 크기가 최소 패킷 크기(97바이트) 이상인 동안 슬라이딩 파싱 처리
+  // 3. 누적 버퍼 크기가 최소 패킷 크기(STATE_PACKET_SIZE, 95바이트) 이상인 동안 슬라이딩 파싱 처리
   while (rx_buffer_.size() >= OpenCRProtocol::STATE_PACKET_SIZE) {
     // 3-1. 동기화 헤더 {0xFF, 0xFE} 위치 탐색
     auto it = rx_buffer_.begin();
@@ -126,12 +130,12 @@ bool OpenCRSerial::read_state(OpenCRProtocol::StatePacket& state) {
       rx_buffer_.erase(rx_buffer_.begin(), it);
     }
 
-    // 버퍼 크기가 97바이트 미만으로 줄어들면 다음 수신 시점까지 대기
+    // 버퍼 크기가 STATE_PACKET_SIZE 미만으로 줄어들면 다음 수신 시점까지 대기
     if (rx_buffer_.size() < OpenCRProtocol::STATE_PACKET_SIZE) {
       break;
     }
 
-    // 3-3. 97바이트 임시 구조체 복사 및 CRC16 검증
+    // 3-3. STATE_PACKET_SIZE 바이트 임시 구조체 복사 및 CRC16 검증
     OpenCRProtocol::StatePacket temp_state;
     std::memcpy(&temp_state, rx_buffer_.data(), OpenCRProtocol::STATE_PACKET_SIZE);
 

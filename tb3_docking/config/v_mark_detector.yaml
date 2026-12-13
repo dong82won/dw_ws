@@ -1,0 +1,18 @@
+v_mark_detector:
+  ros__parameters:
+    scan_topic: /scan
+
+    # TODO: calibrate with real LD08 confidence values (ros2 topic echo /scan --field intensities)
+
+    intensity_min: 50.0
+    range_min: 0.05
+    range_max: 3.5
+    cluster_gap: 0.05
+    min_points: 8
+    min_arm_length: 0.05
+    max_arm_length: 0.8
+    max_line_residual: 0.02
+    v_angle_min_deg: 60.0
+    v_angle_max_deg: 150.0
+    max_apex_distance: 2.0
+    corner_split_dev: 0.04

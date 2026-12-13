@@ -12,6 +12,7 @@ import rclpy
 from geometry_msgs.msg import TwistStamped
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, UInt16MultiArray
@@ -38,7 +39,9 @@ class CustomJoyTeleop(Node):
         self.declare_parameter("scale_angular", 1.0)  # 회전 방향 스케일
 
         self.declare_parameter("initial_max_linear_vel", 0.1)  # 초기 최대 선속도 [m/s]
-        self.declare_parameter("initial_max_angular_vel", 1.0)  # 초기 최대 각속도 [rad/s]
+        self.declare_parameter(
+            "initial_max_angular_vel", 1.0
+        )  # 초기 최대 각속도 [rad/s]
 
         self.declare_parameter("linear_step", 0.01)  # 선속도 가감산 단계
         self.declare_parameter("angular_step", 0.2)  # 각속도 가감산 단계
@@ -84,6 +87,9 @@ class CustomJoyTeleop(Node):
         self.target_angular_vel = 0.0
         self.current_linear_vel = 0.0
         self.current_angular_vel = 0.0
+        # 마지막으로 0이 아닌 속도를 발행했는지 여부.
+        # 조이스틱이 정지 상태이면 0 속도를 계속 보내지 않아 도킹 등 다른 노드의 /cmd_vel 명령을 가리지 않는다.
+        self.sent_nonzero = False
 
         self.last_joy_time = self.get_clock().now()
         self.timeout_sec = 0.5  # 조이스틱 신호 두절 타임아웃 [s]
@@ -135,11 +141,13 @@ class CustomJoyTeleop(Node):
 
         self.max_linear_vel = (
             self.get_parameter("initial_max_linear_vel")
-            .get_parameter_value().double_value
+            .get_parameter_value()
+            .double_value
         )
         self.max_angular_vel = (
             self.get_parameter("initial_max_angular_vel")
-            .get_parameter_value().double_value
+            .get_parameter_value()
+            .double_value
         )
         self.linear_step = (
             self.get_parameter("linear_step").get_parameter_value().double_value
@@ -157,7 +165,7 @@ class CustomJoyTeleop(Node):
             self.get_parameter("deadzone").get_parameter_value().double_value
         )
 
-    def parameter_callback(self, params: list) -> SetParametersResult:
+    def parameter_callback(self, params: list[Parameter]) -> SetParametersResult:
         """런타임 동적 파라미터 변경 콜백"""
         for param in params:
             if hasattr(self, param.name):
@@ -289,8 +297,6 @@ class CustomJoyTeleop(Node):
             self.target_linear_vel = 0.0
             self.target_angular_vel = 0.0
 
-
-
     def control_loop_callback(self) -> None:
         """50Hz 고정 주기 제어 타이머 콜백"""
         elapsed_time = (self.get_clock().now() - self.last_joy_time).nanoseconds / 1e9
@@ -326,6 +332,15 @@ class CustomJoyTeleop(Node):
         estop_msg.data = self.is_estop_active
         self.estop_pub_.publish(estop_msg)
 
+        # 정지 상태에서는 발행하지 않는다 (단, 0이 아닌 명령 직후의 정지 명령 1회는 보낸다).
+        # 이렇게 해야 Nav2 docking 등 다른 노드가 /diff_drive_controller/cmd_vel 을 사용할 수 있다.
+        is_moving = (
+            abs(self.current_linear_vel) > 1e-6 or abs(self.current_angular_vel) > 1e-6
+        )
+        if not is_moving and not self.sent_nonzero:
+            return
+        self.sent_nonzero = is_moving
+
         # TwistStamped 50Hz 속도 명령 지속 전송
         stamp_msg = TwistStamped()
         stamp_msg.header.stamp = self.get_clock().now().to_msg()
@@ -337,7 +352,7 @@ class CustomJoyTeleop(Node):
         self.cmd_vel_pub_.publish(stamp_msg)
 
 
-def main(args=None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = CustomJoyTeleop()
     try:
@@ -347,6 +362,7 @@ def main(args=None) -> None:
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
 
 if __name__ == "__main__":
     main()

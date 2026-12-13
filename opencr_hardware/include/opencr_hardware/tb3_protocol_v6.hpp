@@ -80,7 +80,7 @@ struct CommandPacket {
 };
 
 /**
- * @brief OpenCR -> SBC 방향 로봇 텔레메트리 상태 보고 패킷 구조체 (총 97 바이트)
+ * @brief OpenCR -> SBC 방향 로봇 텔레메트리 상태 보고 패킷 구조체 (총 95 바이트, #pragma pack(1) 기준)
  */
 struct StatePacket {
   uint8_t  header[2];       // 동기화 헤더 바이트 {0xFF, 0xFE}
@@ -114,7 +114,7 @@ struct StatePacket {
 // [ 6. 패킷 크기 및 메모리 오프셋 상수 계산 ]
 // ==========================================================
 constexpr size_t COMMAND_PACKET_SIZE = sizeof(CommandPacket); // CommandPacket 구조체 크기 (21바이트)
-constexpr size_t STATE_PACKET_SIZE   = sizeof(StatePacket);   // StatePacket 구조체 크기 (97바이트)
+constexpr size_t STATE_PACKET_SIZE   = sizeof(StatePacket);   // StatePacket 구조체 크기 (95바이트)
 
 // CRC16 계산 시 헤더(2바이트)를 제외하고 페이로드 영역만 시작 위치와 크기를 산출
 constexpr size_t CMD_PAYLOAD_OFFSET = offsetof(CommandPacket, version);

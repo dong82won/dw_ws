@@ -29,12 +29,34 @@ diff_drive_controller:
     open_loop: false
 
     # ★ [TF 설정 선택]
-    # ★ EKF(robot_localization) 노드가 odom -> base_footprint TF를 발행하므로 false로 설정
+    # ★ 현재 launch에서 EKF(node_ekf)는 주석 처리되어 있으므로 odom -> base_footprint TF는 diff_drive가 발행한다.
+    # ★ EKF를 다시 켜면 두 노드가 같은 TF를 발행하므로 그때는 false로 바꿀 것.
     enable_odom_tf: true
 
     cmd_vel_timeout: 1.0
     use_stamped_vel: true
     position_feedback: true
+
+    # ★ 속도 제한 및 가속/감속 제한 (급가속·급정지로 인한 관성 흔들림 방지)
+    # TurtleBot3 Burger 최대 선속도 0.22 m/s, 최대 각속도 2.84 rad/s
+    linear:
+      x:
+        # 부호 규칙: max_acceleration>=0, max_deceleration<=0,
+        #            max_acceleration_reverse<=0, max_deceleration_reverse>=0
+        max_velocity: 0.22
+        min_velocity: -0.22
+        max_acceleration: 0.5
+        max_deceleration: -0.5
+        max_acceleration_reverse: -0.5
+        max_deceleration_reverse: 0.5
+    angular:
+      z:
+        max_velocity: 2.0
+        min_velocity: -2.0
+        max_acceleration: 2.0
+        max_deceleration: -2.0
+        max_acceleration_reverse: -2.0
+        max_deceleration_reverse: 2.0
 
 joint_state_broadcaster:
   ros__parameters:

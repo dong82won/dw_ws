@@ -91,6 +91,16 @@ private:
   double last_reconnect_time_sec_{0.0};
   uint32_t previous_fsm_state_{0xFFFFFFFF};
 
+  // 주행 승인(ENABLE_MOTION) 무장 상태: on_activate ~ on_deactivate 동안 true
+  bool enabled_{false};
+  // 마지막으로 유효한 StatePacket을 받은 ROS 시각 [s] (0이면 아직 수신 없음)
+  double last_valid_state_sec_{0.0};
+  // 펌웨어 부팅 후 경과 시간(stamp_ms) 역전 감지용: 펌웨어 재부팅 시 엔코더 영점 재설정
+  uint32_t last_fw_stamp_ms_{0};
+  bool have_fw_stamp_{false};
+  // 바퀴 속도 명령 상한 [rad/s] (URDF command_interface max 값, 파싱 실패 시 6.0)
+  double max_wheel_vel_{6.0};
+
   // ros2_control 관절 명령 & 상태 메모리 버퍼
   double left_cmd_{0.0};  // 좌측 바퀴 속도 명령 [rad/s]
   double right_cmd_{0.0}; // 우측 바퀴 속도 명령 [rad/s]

@@ -1,0 +1,54 @@
+<?xml version="1.0" ?>
+<!--
+  V mark: two box arms meeting at the apex (origin of this model).
+  Opening angle = 130 deg, so each arm is rotated +/-65 deg from the +x bisector.
+  The model's +x axis points INTO the V opening. Arms are ARM_LEN long, ARM_T thick,
+  and ARM_H tall. Z range 0..ARM_H is centred on the LD08 scan plane (z = 0.172 m).
+  Dimensions are in metres.
+-->
+<sdf version="1.9">
+  <model name="v_mark">
+    <static>true</static>
+    <link name="link">
+      <!-- Arm A: +65 deg -->
+      <collision name="arm_a_collision">
+        <pose>0.1057 0.2266 0.15 0 0 1.134464</pose>
+        <geometry>
+          <box><size>0.5 0.03 0.3</size></box>
+        </geometry>
+      </collision>
+      <visual name="arm_a_visual">
+        <pose>0.1057 0.2266 0.15 0 0 1.134464</pose>
+        <geometry>
+          <box><size>0.5 0.03 0.3</size></box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.9 0.9 1</ambient>
+          <diffuse>0.9 0.9 0.9 1</diffuse>
+        </material>
+        <!-- gpu_lidar intensity (retro). gz-sim reads Visual::LaserRetro(); ~100 is bright reflector -->
+        <laser_retro>100</laser_retro>
+      </visual>
+
+      <!-- Arm B: -65 deg -->
+      <collision name="arm_b_collision">
+        <pose>0.1057 -0.2266 0.15 0 0 -1.134464</pose>
+        <geometry>
+          <box><size>0.5 0.03 0.3</size></box>
+        </geometry>
+      </collision>
+      <visual name="arm_b_visual">
+        <pose>0.1057 -0.2266 0.15 0 0 -1.134464</pose>
+        <geometry>
+          <box><size>0.5 0.03 0.3</size></box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.9 0.9 1</ambient>
+          <diffuse>0.9 0.9 0.9 1</diffuse>
+        </material>
+        <!-- gpu_lidar intensity (retro). gz-sim reads Visual::LaserRetro(); ~100 is bright reflector -->
+        <laser_retro>100</laser_retro>
+      </visual>
+    </link>
+  </model>
+</sdf>

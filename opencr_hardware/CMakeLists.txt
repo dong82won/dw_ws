@@ -17,7 +17,8 @@ find_package(sensor_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 # 🚀 [추가 1] std_srvs 패키지 탐색
 find_package(std_srvs REQUIRED)
-
+# opencr_serial.hpp가 Boost.Asio를 사용하므로 명시적으로 탐색 (기존에는 누락되어 있었음)
+find_package(Boost REQUIRED)
 
 # 헤더 디렉터리 지정
 include_directories(include)
@@ -32,6 +33,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
+target_include_directories(${PROJECT_NAME} PUBLIC ${Boost_INCLUDE_DIRS})
 
 # 🚀 [추가 2] 타깃 라이브러리에 sensor_msgs 및 diagnostic_msgs 연결
 ament_target_dependencies(${PROJECT_NAME}

@@ -3,8 +3,18 @@
     "tb3_description": "tb3_description"
   },
 
-  "xml.downloadExternalResources.enabled": true,
+
+  "python.analysis.typeCheckingMode": "basic",
+
   "cmake.sourceDirectory": "/home/won/MyWorkspace/200_Development/210_ROS2JAZZY/tb3_ws/src/tb3_description",
+  "python.analysis.extraPaths": [
+    "/opt/ros/jazzy/opt/gz_sim_vendor/lib/python",
+    "/opt/ros/jazzy/opt/sdformat_vendor/lib/python",
+    "/opt/ros/jazzy/opt/gz_transport_vendor/lib/python",
+    "/opt/ros/jazzy/opt/gz_msgs_vendor/lib/python",
+    "/opt/ros/jazzy/opt/gz_math_vendor/lib/python",
+    "/opt/ros/jazzy/lib/python3.12/site-packages"
+  ],
   "python.autoComplete.extraPaths": [
     "/opt/ros/jazzy/opt/gz_sim_vendor/lib/python",
     "/opt/ros/jazzy/opt/sdformat_vendor/lib/python",

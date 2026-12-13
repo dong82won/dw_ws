@@ -1,9 +1,0 @@
-<library path="tb3_hardware">
-  <class name="tb3_hardware/TB3HardwareInterface"
-        type="tb3_hardware::TB3HardwareInterface"
-        base_class_type="hardware_interface::SystemInterface">
-    <description>
-      Minimal System Hardware Interface for TurtleBot3 using OpenCR.
-    </description>
-  </class>
-</library>

@@ -21,7 +21,6 @@ find_package(joy REQUIRED)
 find_package(xacro REQUIRED)
 find_package(robot_state_publisher REQUIRED)
 
-#find_package(tb3_hardware REQUIRED)
 find_package(opencr_hardware REQUIRED)
 
 
@@ -35,6 +34,7 @@ install(
 install(
   PROGRAMS
   scripts/custom_joy_teleop_v2.py
+  scripts/cmd_vel_stamper.py
   # scripts/system_status_node.py
   DESTINATION lib/${PROJECT_NAME}
 )

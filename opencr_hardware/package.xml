@@ -19,6 +19,8 @@
   <depend>diagnostic_msgs</depend>
   <!-- 🚀 [추가] std_srvs 패키지 의존성 선언 -->
   <depend>std_srvs</depend>
+  <!-- opencr_serial: Boost.Asio 시리얼 통신 -->
+  <depend>boost</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

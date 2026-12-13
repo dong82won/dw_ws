@@ -1,10 +1,23 @@
 <?xml version="1.0"?>
 <robot name="turtlebot3_burger" xmlns:xacro="http://ros.org/wiki/xacro">
 
+  <!-- sim:=true 이면 Gazebo용 하드웨어/센서, 아니면 실물 OpenCR 하드웨어 인터페이스 -->
+  <xacro:arg name="sim" default="false"/>
+
+  <!-- 메시 경로 형식. package:// 는 RViz/robot_state_publisher용, abs 는 Gazebo 스폰용
+       (gz GUI는 package:// 와 file:// 를 해석하지 못하고 일반 절대 경로만 읽는다) -->
+  <xacro:arg name="mesh_mode" default="package"/>
+  <xacro:property name="mesh_root" value="${'$(find tb3_description)' if '$(arg mesh_mode)' == 'abs' else 'package://tb3_description'}"/>
+
   <!-- 하위 Xacro 모듈 포함 -->
   <xacro:include filename="$(find tb3_description)/urdf/common_properties.xacro"/>
   <xacro:include filename="$(find tb3_description)/urdf/sensors.xacro"/>
-  <xacro:include filename="$(find tb3_description)/urdf/ros2_control.xacro"/>
+  <xacro:unless value="$(arg sim)">
+    <xacro:include filename="$(find tb3_description)/urdf/ros2_control.xacro"/>
+  </xacro:unless>
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find tb3_description)/urdf/gazebo.xacro"/>
+  </xacro:if>
 
   <xacro:property name="wheel_width"  value="0.018"/>
   <xacro:property name="wheel_radius" value="0.033"/>
@@ -23,7 +36,7 @@
     <visual>
       <origin xyz="-0.032 0 0.0" rpy="0 0 0"/>
       <geometry>
-        <mesh filename="package://tb3_description/meshes/bases/burger_base.stl" scale="0.001 0.001 0.001"/>
+        <mesh filename="${mesh_root}/meshes/bases/burger_base.stl" scale="0.001 0.001 0.001"/>
       </geometry>
       <material name="darkgrey"/>
     </visual>
@@ -47,7 +60,7 @@
       <visual>
         <origin xyz="0 0 0" rpy="${rpy_v} 0 0"/>
         <geometry>
-          <mesh filename="package://tb3_description/meshes/wheels/${mesh_file}" scale="0.001 0.001 0.001"/>
+          <mesh filename="${mesh_root}/meshes/wheels/${mesh_file}" scale="0.001 0.001 0.001"/>
         </geometry>
         <material name="greyish"/>
       </visual>
@@ -79,12 +92,24 @@
 
   <!-- 후방 캐스터 볼 바퀴 -->
   <link name="caster_back_link">
-    <collision>
-      <origin xyz="0 0.001 0" rpy="0 0 0"/>
-      <geometry>
-        <box size="0.030 0.009 0.010"/>
-      </geometry>
-    </collision>
+    <!-- 실물 캐스터 볼 형상. 시뮬레이션은 얇은 박스 모서리가 바닥에 걸려 흔들림을 만들므로 구로 대체.
+         캐스터 중심 높이(base_link 0.010 - 0.004 = 0.006)에 맞춰 반지름 0.006 -->
+    <xacro:if value="$(arg sim)">
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <sphere radius="0.006"/>
+        </geometry>
+      </collision>
+    </xacro:if>
+    <xacro:unless value="$(arg sim)">
+      <collision>
+        <origin xyz="0 0.001 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.030 0.009 0.010"/>
+        </geometry>
+      </collision>
+    </xacro:unless>
     <inertial>
       <mass value="0.005"/>
       <origin xyz="0 0 0"/>

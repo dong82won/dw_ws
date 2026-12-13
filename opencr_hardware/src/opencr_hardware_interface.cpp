@@ -7,6 +7,7 @@
 #include "opencr_hardware/opencr_hardware_interface.hpp"
 
 #include <algorithm> // 값의 범위를 제한하는 std::clamp 함수를 사용하기 위한 C++ 표준 라이브러리
+#include <cmath>     // std::abs(double), std::isfinite
 #include "hardware_interface/types/hardware_interface_type_values.hpp" // HW_IF_POSITION, HW_IF_VELOCITY 등의 표준 인터페이스 상수 정의
 #include "pluginlib/class_list_macros.hpp" // C++ 클래스를 ROS 2 동적 동적 라이브러리(Plugin)로 내보내기 위한 매크로
 
@@ -32,7 +33,24 @@ namespace opencr_hardware {
     // 매개변수가 비어있다면 기본 Udev 규칙 포트 경로("/dev/ttyOpenCR")로 자동 설정
     if (port_name_.empty()) port_name_ = "/dev/ttyOpenCR";
 
-    RCLCPP_INFO(rclcpp::get_logger("OpenCRHW"), "⚙️ [HW Init] 시리얼 디바이스 포트 설정: %s", port_name_.c_str());
+    // 관절 구성 검증: 좌/우 바퀴 2개와 velocity 명령 인터페이스가 있어야 한다.
+    if (info_.joints.size() != 2 ||
+        info_.joints[0].command_interfaces.empty() ||
+        info_.joints[1].command_interfaces.empty()) {
+      RCLCPP_ERROR(rclcpp::get_logger("OpenCRHW"), "❌ [HW Init] URDF 관절은 좌/우 2개와 velocity 명령 인터페이스가 필요합니다.");
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+
+    // 바퀴 속도 상한: URDF command_interface의 max 값을 사용 (파싱 실패 또는 0 이하이면 6.0 rad/s)
+    try {
+      max_wheel_vel_ = std::stod(info_.joints[0].command_interfaces[0].max);
+    } catch (const std::exception &) {
+      max_wheel_vel_ = 6.0;
+    }
+    if (!(max_wheel_vel_ > 0.0)) max_wheel_vel_ = 6.0;
+
+    RCLCPP_INFO(rclcpp::get_logger("OpenCRHW"), "⚙️ [HW Init] 시리얼 디바이스 포트 설정: %s, 바퀴 속도 상한: %.2f rad/s",
+                port_name_.c_str(), max_wheel_vel_);
     return hardware_interface::CallbackReturn::SUCCESS;
   }
 
@@ -54,6 +72,16 @@ namespace opencr_hardware {
     calib_srv_ = node_->create_service<std_srvs::srv::Trigger>(
       "/opencr/calibrate_imu",
       [this](const std_srvs::srv::Trigger::Request::SharedPtr, std_srvs::srv::Trigger::Response::SharedPtr res) {
+        // 서비스 콜백은 write() 안의 spin_some()에서 실행되므로 명령 값을 안전하게 읽을 수 있다.
+        // 주행 중이면 펌웨어가 거부하므로 응답도 실패로 돌려준다 (성공 응답 후 무시되는 문제 방지).
+        const bool moving = std::abs(left_cmd_) > 0.001 || std::abs(right_cmd_) > 0.001;
+        const bool running = (previous_fsm_state_ & OpenCRProtocol::STATE_FLAG_RUN) != 0;
+        if (moving || running) {
+          res->success = false;
+          res->message = "Rejected: robot is moving. Stop the robot and retry.";
+          RCLCPP_WARN(rclcpp::get_logger("OpenCRHW"), "⚠ [Service] 주행 중 IMU 캘리브레이션 요청 거부");
+          return;
+        }
         // 원자적(Atomic) 플래그를 true로 변경하여 write() 루프에서 캘리브레이션 패킷을 전송하도록 스케줄링
         this->request_calib_.store(true);
         res->success = true;
@@ -114,7 +142,10 @@ namespace opencr_hardware {
     left_pos_ = 0.0; right_pos_ = 0.0;
     left_vel_ = 0.0; right_vel_ = 0.0;
 
-    initial_read_ = true;             // 첫 엔코더 오프셋 설정을 위한 플래그
+    // 엔코더 영점 오프셋(left_offset_/right_offset_)은 여기서 다시 잡지 않는다.
+    // 컨트롤러 재활성화 시 위치가 0으로 되돌아가면 diff_drive 오도메트리가 점프하기 때문이다.
+    // 오프셋은 최초 수신 시와 펌웨어 재부팅 감지 시에만 설정한다.
+    enabled_ = true;                  // 주행 승인(ENABLE_MOTION) 무장
     last_reconnect_time_sec_ = 0.0;
     is_connected_ = true;
     previous_fsm_state_ = 0xFFFFFFFF; // 이전 FSM 상태 감지용 초기화
@@ -134,6 +165,8 @@ namespace opencr_hardware {
    * @return CallbackReturn::SUCCESS
    */
   hardware_interface::CallbackReturn OpenCRHardwareInterface::on_deactivate(const rclcpp_lifecycle::State &) {
+    // 0. 주행 승인 해제: 이후 write()는 ENABLE_MOTION을 보내지 않는다
+    enabled_ = false;
     // 1. OpenCR로 모터 정지(0, 0) 및 플래그 초기화 패킷을 보내어 하드웨어를 안전하게 정지
     serial_.send_command(0.0f, 0.0f, 0, 0, OpenCRProtocol::CMD_FLAG_NONE);
     // 2. 시리얼 포트 닫기
@@ -197,6 +230,15 @@ namespace opencr_hardware {
     // 2. OpenCR로부터 97바이트 상태 패킷(StatePacket) 수신 및 파싱
     OpenCRProtocol::StatePacket state;
     if (serial_.read_state(state)) {
+      last_valid_state_sec_ = time.seconds();
+
+      // [2-0] 펌웨어 재부팅 감지: stamp_ms가 역행하면 엔코더 누적값이 리셋되었으므로 영점 오프셋을 다시 잡는다
+      if (have_fw_stamp_ && state.stamp_ms < last_fw_stamp_ms_) {
+        RCLCPP_WARN(rclcpp::get_logger("OpenCRHW"), "🔁 [Firmware Reboot] OpenCR 재부팅 감지: 엔코더 영점 재설정");
+        initial_read_ = true;
+      }
+      last_fw_stamp_ms_ = state.stamp_ms;
+      have_fw_stamp_ = true;
 
       // [2-1] 시리얼 패킷 시퀀스 번호 모니터링을 통한 누락(Packet Loss) 실시간 유실률 감지
       static uint16_t last_rx_sequence = 0;
@@ -339,6 +381,17 @@ namespace opencr_hardware {
         imu_msg.linear_acceleration.y = state.imu_accel[1];
         imu_msg.linear_acceleration.z = state.imu_accel[2];
 
+        // 공분산 설정 (sensor_msgs/Imu: 3x3 행렬을 행 우선 9원소로 저장, 대각 index 0,4,8)
+        // 방향 추정은 펌웨어 쿼터니언의 기준이 검증되지 않았으므로 "알 수 없음(-1)"으로 표시
+        imu_msg.orientation_covariance[0] = -1.0;
+        // 자이로/가속도 노이즈 추정치(튜닝 필요). 0으로 두면 EKF가 측정값을 완벽하다고 취급한다.
+        imu_msg.angular_velocity_covariance[0] = 0.0004;
+        imu_msg.angular_velocity_covariance[4] = 0.0004;
+        imu_msg.angular_velocity_covariance[8] = 0.0004;
+        imu_msg.linear_acceleration_covariance[0] = 0.01;
+        imu_msg.linear_acceleration_covariance[4] = 0.01;
+        imu_msg.linear_acceleration_covariance[8] = 0.01;
+
         imu_pub_->publish(imu_msg);
       }
 
@@ -416,6 +469,12 @@ namespace opencr_hardware {
         diag_array.status.push_back(status);
         diagnostics_pub_->publish(diag_array);
       }
+    } else if (last_valid_state_sec_ > 0.0 && (time.seconds() - last_valid_state_sec_) > 0.2) {
+      // 200ms 이상 유효 상태 패킷이 없으면 경고 (펌웨어 COMM_TIMEOUT 500ms보다 먼저 알린다)
+      RCLCPP_WARN_THROTTLE(
+        rclcpp::get_logger("OpenCRHW"), *node_->get_clock(), 2000,
+        "⚠️ [Stale State] %.0f ms 동안 OpenCR 상태 패킷 없음: 조인트 값이 오래되었을 수 있습니다.",
+        (time.seconds() - last_valid_state_sec_) * 1000.0);
     }
     return hardware_interface::return_type::OK;
   }
@@ -436,8 +495,16 @@ namespace opencr_hardware {
       uint16_t duration_ms = 0;
       uint8_t cmd_flags = OpenCRProtocol::CMD_FLAG_NONE;
 
-      // 바퀴 제어 속도 명령 존재 여부 판단 (|속도| > 0.001 rad/s)
-      bool is_moving_cmd = (std::abs(left_cmd_) > 0.001 || std::abs(right_cmd_) > 0.001);
+      // 속도 명령 방어 처리: NaN/Inf는 0으로, 그 외에는 URDF 상한(max_wheel_vel_)으로 clamp
+      auto sanitize = [this](double v) -> float {
+        if (!std::isfinite(v)) return 0.0f;
+        return static_cast<float>(std::clamp(v, -max_wheel_vel_, max_wheel_vel_));
+      };
+      const float send_left_cmd  = sanitize(left_cmd_);
+      const float send_right_cmd = sanitize(right_cmd_);
+
+      // 바퀴 제어 속도 명령 존재 여부 판단 (|속도| > 0.001 rad/s, 보정된 값 기준)
+      bool is_moving_cmd = (std::abs(send_left_cmd) > 0.001f || std::abs(send_right_cmd) > 0.001f);
 
       // [인터록 1] 주행 중 IMU 영점 캘리브레이션 실행 안전 차단
       if (request_calib_.exchange(false)) {
@@ -484,24 +551,15 @@ namespace opencr_hardware {
       if (estop_active_.load()) {
         // E-STOP 토픽이 true인 경우 모터 구동을 즉시 강제 차단하는 비상 정지 플래그 전송
         cmd_flags |= OpenCRProtocol::CMD_FLAG_EMERGENCY_STOP;
-      } else {
-        // 조이스틱/알고리즘으로 속도 명령이 들어올 때만 주행 승인 플래그(ENABLE_MOTION) 세팅
-        if (is_moving_cmd) {
-          cmd_flags |= OpenCRProtocol::CMD_FLAG_ENABLE_MOTION;
-        }
-
-        // 스틱을 미는 최초 동작 시(Zero -> Non-zero Edge) 장애를 자동으로 풀어주는 엣지 감지 로직
-        static bool last_was_zero = true;
-        if (is_moving_cmd && last_was_zero) {
-          cmd_flags |= OpenCRProtocol::CMD_FLAG_CLEAR_FAULT;
-        }
-        last_was_zero = !is_moving_cmd;
+      } else if (enabled_) {
+        // 주행 승인(ENABLE_MOTION)은 컨트롤러가 활성인 동안 계속 보낸다.
+        // 정지 명령(0 rad/s)일 때 승인을 끄면 펌웨어가 매번 토크를 끊어 제동/유지가 되지 않기 때문이다.
+        // 장애 자동 해제(CLEAR_FAULT)는 보내지 않는다: 모터 HW 오류를 조작만으로 지우면 원인이 남은 채 재발한다.
+        // 장애 해제는 /opencr/clear_fault 서비스로만 요청한다.
+        cmd_flags |= OpenCRProtocol::CMD_FLAG_ENABLE_MOTION;
       }
 
       // 4. 최종 계산된 속도 및 명령 플래그를 21바이트 시리얼 명령 패킷으로 포장하여 OpenCR로 전송
-      float send_left_cmd  = static_cast<float>(left_cmd_);
-      float send_right_cmd = static_cast<float>(right_cmd_);
-
       serial_.send_command(send_left_cmd, send_right_cmd, freq, duration_ms, cmd_flags);
     }
     return hardware_interface::return_type::OK;

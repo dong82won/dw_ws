@@ -92,6 +92,15 @@ def generate_launch_description():
         parameters=[ekf_config, {"use_sim_time": use_sim_time}],
     )
 
+    # 키보드 텔레옵 중계: /cmd_vel (Twist) -> /diff_drive_controller/cmd_vel (TwistStamped)
+    node_cmd_vel_stamper = Node(
+        package="tb3_control",
+        executable="cmd_vel_stamper.py",
+        name="cmd_vel_stamper",
+        output="screen",
+        parameters=[{"use_sim_time": use_sim_time}],
+    )
+
     # ★ 4. RViz2 노드 정의 (use_rviz가 true일 때만 실행)
     node_rviz = Node(
         package="rviz2",
@@ -103,7 +112,8 @@ def generate_launch_description():
         condition=IfCondition(use_rviz),
     )
 
-    # 4. 순차적 제어기 스폰 설정 (OpenCR 통신 및 부팅 시간 3초 대기)
+    # 4. 순차적 제어기 스폰 설정 (controller_manager 기동 후 0.8초 뒤 joint_state_broadcaster 스폰,
+    #    이후 spawner 종료 이벤트로 diff_drive_controller 스폰. 하드웨어 활성화는 controller_manager가 처리)
     delayed_spawn_jsb = TimerAction(period=0.8, actions=[spawn_joint_state_broadcaster])
 
     delay_spawn_ddc = RegisterEventHandler(
@@ -122,6 +132,7 @@ def generate_launch_description():
             delayed_spawn_jsb,
             delay_spawn_ddc,
             # node_ekf,
+            node_cmd_vel_stamper,
             node_rviz,  # ★ RViz2 노드 등록
         ]
     )

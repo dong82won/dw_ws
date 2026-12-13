@@ -5,7 +5,6 @@
     <hardware>
 
       <plugin>opencr_hardware/OpenCRHardwareInterface</plugin>
-      <!-- <plugin>tb3_hardware/TB3HardwareInterface</plugin> -->
 
       <param name="usb_port">/dev/ttyOpenCR</param>
     </hardware>

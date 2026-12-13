@@ -23,7 +23,6 @@
   <depend>xacro</depend>
   <depend>robot_state_publisher</depend>
 
-  <!-- <depend>tb3_hardware</depend> -->
   <depend>opencr_hardware</depend>
 
 
